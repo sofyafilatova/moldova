@@ -1,0 +1,638 @@
+if __name__=="__main__":
+    app=QApplication(sys.argv)
+    app.setStyle("Fusion")
+    window=Auth()
+    window.show()
+    sys.exit(app.exec())
+# ---------------------------
+from PyQt6.QtGui import QIcon
+icon = QIcon("images/название_файла.png")
+self.setWindowIcon(icon)
+# ---------------------------
+class Auth(QWidget, Ui_Login):
+    def __init__(self):
+        super().__init__()
+        self.setupUi(self)
+        self.db=Database()
+        self.guest_win=None
+        self.main_win=None
+        self.btn_guest.clicked.connect(self.open_guest)
+        self.btn_login.clicked.connect(self.open_main)
+    def open_guest(self):
+        self.guest_win=GuestWin()
+        self.guest_win.show()
+        self.close()
+    def open_main(self):
+        login=self.input_login.text()
+        passw=self.input_password.text()
+        result=self.db.check_auth(login, passw)
+        if result:
+            QMessageBox.information(self, "Успех", "Добро пожаловать!")
+            self.main_win=MainWin(result)
+            self.main_win.show()
+            self.close()
+        else:
+            QMessageBox.warning(self, "Ошибка", "Попробуйте снова")
+            return
+# ---------------------------
+import os.path
+import shutil
+from pathlib import Path
+from PyQt6.QtWidgets import QMainWindow, QMenu, QMessageBox
+class MainWin(QMainWindow, Ui_MainWindow):
+    def __init__(self, user):
+        super().__init__()
+        self.setupUi(self)
+        self.db=Database()
+        self.user=user
+        user_menu=self.menuBar().findChild(QMenu, "menu")
+        if user_menu:
+            user_menu.setTitle(self.user['full_name'])
+        if self.user['role_id']==1:
+            self.setWindowTitle("Интерфейс клиента")
+            self.tabWidget.setTabVisible(1, False)
+            self.lineEdit_search.hide()
+            self.comboBox_sortage.hide()
+            self.comboBox_categories.hide()
+            self.btn_add_prod.hide()
+            self.btn_delete_prod.hide()
+        if self.user['role_id'] == 2:
+            self.setWindowTitle("Интерфейс менеджера")
+            self.btn_add_prod.hide()
+            self.btn_delete_prod.hide()
+            self.btn_add_order.hide()
+            self.btn_delete_order.hide()
+            self.btn_edit_order.hide()
+        else:
+            self.setWindowTitle("Интерфейс администратора")
+        self.action.triggered.connect(self.go_back)
+        self.show_products()
+        self.show_orders()
+        self.lineEdit_search.textChanged.connect(self.by_name)
+        self.comboBox_categories.addItem("Все категории")
+        categories=self.db.get_categories()
+        for cat in categories:
+            self.comboBox_categories.addItem(cat['name'])
+        self.comboBox_categories.currentTextChanged.connect(self.by_categories)
+        self.comboBox_sortage.addItem("Все")
+        self.comboBox_sortage.addItem("По убыванию цены")
+        self.comboBox_sortage.addItem("По возрастанию цены")
+        self.comboBox_sortage.currentTextChanged.connect(self.by_type)
+        self.selected=None
+        self.btn_add_prod.clicked.connect(self.add_product)
+        self.btn_delete_prod.clicked.connect(self.delete_product)
+        self.selected_order=None
+        self.btn_add_order.clicked.connect(self.add_order)
+        self.btn_edit_order.clicked.connect(self.edit_order)
+        self.btn_delete_order.clicked.connect(self.delete_order)
+    def show_products(self):
+        self.clear_layout(self.verticalLayout_products)
+        products=self.db.get_products()
+        for pr in products:
+            card=ProductCard(pr)
+            card.clicked.connect(self.product_on_clicked)
+            card.double_clicked.connect(self.update_product)
+            self.verticalLayout_products.addWidget(card)
+    def product_on_clicked(self, product):
+        self.selected=product
+    def order_on_clicked(self, order):
+        self.selected_order=order
+    def add_product(self):
+        dialog=DialogProduct()
+        if dialog.exec():
+            name, descr, categ, supp, man, price, quant, disc, image=dialog.get_data()
+            if not name or not descr or not price:
+                QMessageBox.warning(self, "Ошибка", "Заполните обяз поля")
+                return
+            if image:
+                photo_name=Path(image).name
+                photo_new_path=Path(f"images/{photo_name}")
+                if os.path.abspath(image)!=os.path.abspath(photo_new_path):
+                    shutil.copy2(image, photo_new_path)
+            else:
+                photo_name=None
+            result=self.db.add_product(name, descr, categ, supp, man, price, quant, disc, photo_name)
+            if result:
+                QMessageBox.information(self, "Успех", "Товар добавлен")
+                self.show_products()
+            else:
+                QMessageBox.warning(self, "Ошибка", "Не удалось добавить товар")
+                return
+        self.selected=None
+    def update_product(self, pr):
+        dialog = DialogProduct(item=pr)
+        if dialog.exec():
+            name, descr, categ, supp, man, price, quant, disc, image = dialog.get_data()
+            if not name or not descr or not price:
+                QMessageBox.warning(self, "Ошибка", "Заполните обяз поля")
+                return
+            if image and os.path.exists(image):
+                photo_name = Path(image).name
+                photo_new_path = Path(f"images/{photo_name}")
+                if os.path.abspath(image) != os.path.abspath(photo_new_path):
+                    shutil.copy2(image, photo_new_path)
+            else:
+                photo_name = image if image else None
+            result = self.db.update_product(pr['id_pr'], name, descr, categ, supp, man, price, quant, disc, photo_name)
+            if result:
+                QMessageBox.information(self, "Успех", "Данные о товаре обновлены")
+                self.show_products()
+            else:
+                QMessageBox.warning(self, "Ошибка", "Не удалось обновить данные товара")
+                return
+        self.selected = None
+    def delete_product(self):
+        if self.selected is None:
+            QMessageBox.warning(self, "Ошибка", "Товар для удаления не выбран")
+            return
+        reply=QMessageBox.question(
+            self,
+            "Удаление",
+            f"Вы уверены в удалении товара {self.selected['pr_name']}?",
+            QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes
+        )
+        if reply==QMessageBox.StandardButton.Yes:
+            try:
+                result=self.db.delete_product(self.selected['id_pr'])
+                if result:
+                    QMessageBox.information(self, "Успех", "Товар удален")
+                    self.show_products()
+                else:
+                    QMessageBox.warning(self, "Ошибка", "Не удалось удалить товар")
+                    return
+            except pymysql.IntegrityError:
+                QMessageBox.warning(self, "Ошибка", "Нельзя удалить товар: он используется в заказах")
+                return
+        self.selected=None
+    def by_name(self):
+        self.refresh_products()
+    def by_categories(self):
+        self.refresh_products()
+    def by_type(self):
+        self.refresh_products()
+    def refresh_products(self):
+        search=self.lineEdit_search.text().lower()
+        category=self.comboBox_categories.currentText()
+        sortage=self.comboBox_sortage.currentText()
+        self.clear_layout(self.verticalLayout_products)
+        products=self.db.get_products()
+        filtered_products=[]
+        for pr in products:
+            search_ok=(search=="" or pr['pr_name'].lower().startswith(search))
+            category_ok=(category=="Все категории" or category==pr['cat_name'])
+            if search_ok and category_ok:
+                filtered_products.append(pr)
+        def get_price(pr):
+            if pr['discount'] and pr['discount']>0:
+                price = float(pr['price'])
+                discount = float(pr['discount'])
+                actual_price = price - (price * (discount / 100))
+                return float(actual_price)
+            return float(pr['price'])
+        if sortage=="По убыванию цены":
+            filtered_products.sort(key=lambda x: float(get_price(x)), reverse=True)
+        if sortage == "По возрастанию цены":
+            filtered_products.sort(key=lambda x: float(get_price(x)), reverse=False)
+        for pr in filtered_products:
+            card = ProductCard(pr)
+            card.clicked.connect(self.product_on_clicked)
+            card.double_clicked.connect(self.update_product)
+            self.verticalLayout_products.addWidget(card)
+    def show_orders(self):
+        self.clear_layout(self.verticalLayout_orders)
+        orders=self.db.get_orders()
+        for ord in orders:
+            card=OrderCard(ord)
+            card.clicked.connect(self.order_on_clicked)
+            self.verticalLayout_orders.addWidget(card)
+    def add_order(self):
+        dialog=OrderDialog(self.user)
+        if dialog.exec():
+            self.show_orders()
+    def edit_order(self):
+        if not self.selected_order:
+            QMessageBox.warning(self, "Ошибка", "Не выбран заказ для удаления")
+            return
+        dialog = OrderDialog(self.user, order=self.selected_order)
+        if dialog.exec():
+            self.show_orders()
+    def delete_order(self):
+        if self.selected_order is None:
+            QMessageBox.warning(self, "Ошибка", "Заказ для удаления не выбран")
+            return
+        reply=QMessageBox.question(
+            self,
+            "Удаление",
+            f"Вы уверены в удалении заказа с артикулом {self.selected_order['article']}?",
+            QMessageBox.StandardButton.No | QMessageBox.StandardButton.Yes
+        )
+        if reply==QMessageBox.StandardButton.Yes:
+            result=self.db.delete_order(self.selected_order['id_ord'])
+            if result:
+                QMessageBox.information(self, "Успех", "Заказ удален")
+                self.show_orders()
+            else:
+                QMessageBox.warning(self, "Ошибка", "Не удалось удалить заказ")
+                return
+        self.selected_order=None
+    def clear_layout(self, layout):
+        while layout.count():
+            item=layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+    def go_back(self):
+        from windows.auth import Auth
+        self.winow_back=Auth()
+        self.winow_back.show()
+        self.close()
+class GuestWin(QMainWindow, Ui_MainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setupUi(self)
+        self.db=Database()
+        self.setWindowTitle("Интерфейс гостя")
+        self.tabWidget.setTabVisible(1, False)
+        self.lineEdit_search.hide()
+        self.comboBox_sortage.hide()
+        self.comboBox_categories.hide()
+        self.btn_add_prod.hide()
+        self.btn_delete_prod.hide()
+        self.action.triggered.connect(self.go_back)
+        self.winow_back=None
+        products=self.db.get_products()
+        for pr in products:
+            card=ProductCard(pr)
+            self.verticalLayout_products.addWidget(card)
+    def go_back(self):
+        from windows.auth import Auth
+        self.winow_back=Auth()
+        self.winow_back.show()
+        self.close()
+# ---------------------------
+import os
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtGui import QPixmap
+class ProductCard(QFrame, Ui_Frame):
+    clicked=pyqtSignal(dict)
+    double_clicked=pyqtSignal(dict)
+    def __init__(self, prod_info):
+        super().__init__()
+        self.setupUi(self)
+        self.prod_info=prod_info
+        #  из join
+        if self.prod_info['img'] and os.path.exists(os.path.join("images", self.prod_info['img'])):
+            photo_path=os.path.join("images", self.prod_info['img'])
+            pixmap=QPixmap(photo_path)
+            pixmap=pixmap.scaled(200, 200)
+            self.photo.setPixmap(pixmap)
+        else:
+            self.photo.setText("Фото товара пока нет")
+        self.name.setText(self.prod_info['pr_name'])
+        self.category.setText(self.prod_info['cat_name'])
+        self.descr.setText(self.prod_info['description'])
+        self.supplier.setText(self.prod_info['sup_name'])
+        self.manufacture.setText(self.prod_info['man_name'])
+        self.label_regular.setText(str(self.prod_info['price']))
+        self.quantity.setText(str(self.prod_info['quantity']))
+        if self.prod_info['discount'] and self.prod_info['discount']>0:
+            self.label_regular.setStyleSheet("color: red; text-decoration: line-through;")
+            price=float(self.prod_info['price'])
+            discount=float(self.prod_info['discount'])
+            with_discount=price-(price*(discount/100))
+            self.discount.setText(f"Скидка: {int(discount)}%")
+            self.with_discount.setText(f"{with_discount:.2f}")
+    def mousePressEvent(self, event):
+        self.clicked.emit(self.prod_info)
+        return super().mousePressEvent(event)
+    def mouseDoubleClickEvent(self, a0):
+        self.double_clicked.emit(self.prod_info)
+        return super().mouseDoubleClickEvent(a0)
+# ---------------------------
+class OrderCard(QFrame, Ui_Frame):
+    clicked=pyqtSignal(dict)
+    def __init__(self, ord_info):
+        super().__init__()
+        self.setupUi(self)
+        self.ord_info=ord_info
+        self.number.setText(str(ord_info['article']))
+        self.client.setText(str(ord_info['full_name']))
+        self.address.setText(str(ord_info['address']))
+        self.order_date.setText(str(ord_info['order_date']))
+        self.delivery_date.setText(str(ord_info['delivery_date']))
+        self.status_order.setText(str(ord_info['stat_name']))
+    def mousePressEvent(self, event):
+        self.clicked.emit(self.ord_info)
+        return super().mousePressEvent(event)
+# ---------------------------
+from PyQt6.QtWidgets import QDialog, QFileDialog, QMessageBox
+class DialogProduct(QDialog, Ui_Dialog):
+    def __init__(self, item=None):
+        super().__init__()
+        self.setupUi(self)
+        self.db = Database()
+        categories=self.db.get_categories()
+        for cat in categories:
+            self.comboBox_cat.addItem(cat['name'], cat['id_cat'])
+        supplies=self.db.get_suppliers()
+        for sup in supplies:
+            self.comboBox_sup.addItem(sup['name'], sup['id_supl'])
+        maufactur=self.db.get_manu()
+        for man in maufactur:
+            self.comboBox_man.addItem(man['name'], man['id_man'])
+        self.item = item
+        if self.item is not None:
+            self.set_data()
+        self.btn_choose_photo.clicked.connect(self.upload_photo)
+        self.btn_save.clicked.connect(self.validate_data)
+        self.btn_back.clicked.connect(self.close)
+    def upload_photo(self):
+        photo_name, _ =QFileDialog.getOpenFileName(self, "Выбор фото", "images", "Images (*.png *.jpg *.jpeg)")
+        if photo_name:
+            self.lineEdit_photo_path.setText(str(photo_name))
+    # из join
+    def set_data(self):
+        self.lineEdit_name.setText(self.item['pr_name'])
+        self.plainTextEdit_descr.setPlainText(self.item['description'])
+        self.comboBox_cat.setCurrentText(self.item['cat_name'])
+        self.comboBox_sup.setCurrentText(self.item['sup_name'])
+        self.comboBox_man.setCurrentText(self.item['man_name'])
+        self.doubleSpinBox_price.setValue(float(self.item['price']))
+        self.spinBox_quantity.setValue(int(self.item['quantity']))
+        self.spinBox_disc.setValue(int(self.item['discount']))
+        self.lineEdit_photo_path.setText(str(self.item['img']))
+    def get_data(self):
+        return (
+            self.lineEdit_name.text(),
+            self.plainTextEdit_descr.toPlainText(),
+            self.comboBox_cat.currentData(),
+            self.comboBox_sup.currentData(),
+            self.comboBox_man.currentData(),
+            self.doubleSpinBox_price.value(),
+            self.spinBox_quantity.value(),
+            self.spinBox_disc.value(),
+            self.lineEdit_photo_path.text()
+        )
+    def validate_data(self):
+        if not self.lineEdit_name.text():
+            QMessageBox.warning(self, "Ошибка", "Заполните имя товара")
+            return
+        if not self.plainTextEdit_descr.toPlainText():
+            QMessageBox.warning(self, "Ошибка", "Заполните описание товара")
+            return
+        if not self.doubleSpinBox_price.value() or self.doubleSpinBox_price.value()<=0:
+            QMessageBox.warning(self, "Ошибка", "Заполните цену. Она должна быть больше нуля")
+            return
+        if self.spinBox_quantity.value()<0:
+            QMessageBox.warning(self, "Ошибка", "Количество не может быть меньше нуля")
+            return
+        if self.spinBox_disc.value()<0:
+            QMessageBox.warning(self, "Ошибка", "Скидка не может быть меньше нуля")
+            return
+        self.accept()
+# ---------------------------
+from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QSpinBox, QCheckBox, QMessageBox, QWidget
+from PyQt6.QtCore import QDateTime
+from datetime import datetime
+class OrderDialog(QDialog, Ui_OrderDialog):
+    def __init__(self, user, order=None):
+        super().__init__()
+        self.setupUi(self)
+        self.db = Database()
+        self.order = order
+        self.user = user
+        self.selected_items = []
+        self.btn_cancel.clicked.connect(self.close)
+        pickup_points = self.db.get_pickup_points()
+        for pick in pickup_points:
+            self.combo_address.addItem(pick['address'], pick['id_pick'])
+        statuses = self.db.get_statuses()
+        for stat in statuses:
+            self.comboBox.addItem(stat['name'], stat['id_stat'])
+        if order:
+            self.label_article.setText(str(self.order['article']))
+            self.comboBox.setCurrentText(self.order['stat_name'])
+            self.combo_address.setCurrentText(self.order['address'])
+            d = self.order['delivery_date']
+            if isinstance(d, datetime):
+                self.date_delivery.setDateTime(QDateTime(d.year, d.month, d.day, d.hour, d.minute, d.second))
+            self.label_products.hide()
+            self.scrollArea.hide()
+        else:
+            self.load_products()
+            self.date_delivery.setDateTime(QDateTime.currentDateTime().addDays(5))
+            self.label_article.setText(str(self.db.get_next_article()))
+        self.btn_save.clicked.connect(self.save_order)
+    def load_products(self):
+        products = self.db.get_products()
+        for pr in products:
+            if pr['quantity'] <= 0:
+                continue
+            widget = QWidget()
+            layout = QHBoxLayout(widget)
+            cb = QCheckBox()
+            if pr['discount'] > 0:
+                price = float(pr['price'])
+                discount = float(pr['discount'])
+                price_product = price - (price * (discount / 100))
+                text = QLabel(f"{pr['pr_name']} - {price} руб. Со скидкой {discount}% цена: {price_product:.2f} руб.")
+            else:
+                price_product = float(pr['price'])
+                text = QLabel(f"{pr['pr_name']} - {price_product:.2f} руб.")
+            label = QLabel("Количество:")
+            spin = QSpinBox()
+            spin.setMinimum(1)
+            spin.setMaximum(pr['quantity'])
+            spin.setEnabled(False)
+            cb.toggled.connect(lambda checked, s=spin: s.setEnabled(checked))
+            layout.addWidget(cb)
+            layout.addWidget(text)
+            layout.addWidget(label)
+            layout.addWidget(spin)
+            widget.cb = cb
+            widget.spin = spin
+            widget.product_id = pr['id_pr']
+            widget.price_product = price_product
+            self.verticalLayout_2.addWidget(widget)
+    def save_order(self):
+        if self.order:
+            self.db.update_order(
+                self.order['id_ord'],
+                self.comboBox.currentData(),
+                self.combo_address.currentData(),
+                self.date_delivery.dateTime().toString("yyyy-MM-dd HH:mm:ss")
+            )
+            QMessageBox.information(self, "Успех", "Заказ обновлён")
+            self.accept()
+            return
+        self.selected_items.clear()
+        overall_price = 0
+        for i in range(self.verticalLayout_2.count()):
+            item = self.verticalLayout_2.itemAt(i)
+            widget = item.widget()
+            if widget and widget.cb.isChecked():
+                quantity = widget.spin.value()
+                overall_price += widget.price_product * quantity
+                self.selected_items.append({
+                    'product_id': widget.product_id,
+                    'quantity': quantity
+                })
+        if not self.selected_items:
+            QMessageBox.warning(self, "Ошибка", "Выберите товары")
+            return
+        article = int(self.label_article.text())
+        order_data = {
+            'client_id': self.user['id_user'],
+            'article': article,
+            'status_id': self.comboBox.currentData(),
+            'address_pick': self.combo_address.currentData(),
+            'delivery_data': self.date_delivery.dateTime().toString("yyyy-MM-dd HH:mm:ss"),
+            'overall_price': overall_price
+        }
+        if self.db.create_order(order_data, self.selected_items):
+            QMessageBox.information(self, "Успех", f"Заказ №{article} оформлен")
+            self.accept()
+        else:
+            QMessageBox.warning(self, "Ошибка", "Не удалось оформить заказ")
+# ---------------------------
+CREATE TABLE roles (
+    id_role INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+CREATE TABLE users (
+    id_user INT AUTO_INCREMENT PRIMARY KEY,
+    full_name VARCHAR(150) NOT NULL,
+    login VARCHAR(100) NOT NULL UNIQUE,
+    password VARCHAR(100) NOT NULL,
+    role_id INT NOT NULL,
+    FOREIGN KEY (role_id) REFERENCES roles(id_role)
+);
+INSERT INTO roles (name) VALUES ('Клиент'), ('Менеджер'), ('Администратор');
+INSERT INTO users (full_name, login, password, role_id) VALUES
+('Иванов Иван Иванович',    'client',  '123', 1),
+('Петрова Мария Сергеевна', 'manager', '123', 2),
+('Сидоров Алексей Петрович','admin',   '123', 3);
+CREATE TABLE categories(
+id_cat INT AUTO_INCREMENT PRIMARY KEY,
+name VARCHAR(255) NOT NULL UNIQUE
+);
+CREATE TABLE suppliers (
+    id_supl INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL UNIQUE
+);
+CREATE TABLE manufacturers(
+id_man INT AUTO_INCREMENT PRIMARY KEY,
+name VARCHAR(150) NOT NULL UNIQUE
+);
+CREATE TABLE pickup_points(
+id_pick INT AUTO_INCREMENT PRIMARY KEY,
+address VARCHAR(255) NOT NULL
+);
+CREATE TABLE statuses(
+id_stat INT AUTO_INCREMENT PRIMARY KEY,
+name VARCHAR(255)
+);
+INSERT INTO statuses(name) VALUES
+('Новый'), ('Отменен'), ('В обработке'), ('Отправлен'), ('В доставке'), ('Доставлен');
+CREATE TABLE orders(
+id_ord INT AUTO_INCREMENT PRIMARY KEY..);
+CREATE TABLE order_items(
+  id_order_item INT AUTO_INCREMENT PRIMARY KEY,
+  order_id INT NOT NULL,
+  product_id INT NOT NULL,
+  quantity INT,
+  FOREIGN KEY (order_id) REFERENCES orders(id_ord),
+  FOREIGN KEY (product_id) REFERENCES products(id_pr)
+);
+# ---------------------------
+class Database:
+    def __init__(self):
+        self.connection=pymysql.connect(
+            host='localhost',
+            user='root',
+            password='',
+            database='demo',
+            cursorclass=pymysql.cursors.DictCursor
+        )
+    def check_auth(self, log, passw):
+        with self.connection.cursor() as cursor:
+            sql="SELECT * FROM users WHERE login=%s AND password=%s"
+            cursor.execute(sql, (log, passw))
+            return cursor.fetchone()
+# ---------------------------------
+self.connection.commit()
+return True
+# ---------------------------------
+    def delete_order(self, order_id):
+        with self.connection.cursor() as cursor:
+            sql_items = "DELETE FROM order_items WHERE order_id=%s"
+            cursor.execute(sql_items, (order_id,))
+            sql_order="DELETE FROM orders WHERE id_ord=%s"
+            cursor.execute(sql_order, (order_id,))
+            self.connection.commit()
+            return True
+    def get_next_article(self):
+        with self.connection.cursor() as cursor:
+            cursor.execute("SELECT MAX(article) as max_article FROM orders")
+            result = cursor.fetchone()
+            max_art = result['max_article'] if result['max_article'] else 1000
+            return max_art + 1
+    def update_order(self, order_id, status_id, address_pick, delivery_date):
+        with self.connection.cursor() as cursor:
+            sql = "UPDATE orders SET status_id=%s, address_pick=%s, delivery_date=%s WHERE id_ord=%s"
+            cursor.execute(sql, (status_id, address_pick, delivery_date, order_id))
+            self.connection.commit()
+            return True
+    def create_order(self, order_data, items):
+        # что нужно добавить в таблицу
+        with self.connection.cursor() as cursor:
+            cursor_order="""
+            INSERT INTO orders (client_id, article, status_id, address_pick, order_date, delivery_date, overall_price)
+            VALUES (%s, %s, %s, %s, NOW(), %s, %s)"""
+            # это что хранится в методе в хранении данных в dialog
+            cursor.execute(cursor_order, (
+                order_data['client_id'],
+                order_data['article'],
+                order_data['status_id'],
+                order_data['address_pick'],
+                order_data['delivery_data'],
+                order_data['overall_price']
+            ))
+            last_id=cursor.lastrowid
+            sql_item = "INSERT INTO order_items (order_id, product_id, quantity) VALUES (%s, %s, %s)"
+            for item in items:
+                cursor.execute(sql_item, (last_id, item['product_id'], item['quantity']))
+                cursor_update="""UPDATE products
+                                SET quantity=quantity-%s
+                                WHERE id_pr = %s"""
+                cursor.execute(cursor_update, (item['quantity'], item['product_id']))
+            self.connection.commit()
+            return last_id
+# -------------------------------------------------------------------------------
+# ОПИСАНИЕ КОНСОЛЬНОЙ ПРОГРАММЫ ДЛЯ
+## Перед запуском:
+1. Создать базу данных: выполнить скрипт database/database.sql в MySQL.
+2. В main.py указать верные host, user, password, database.
+3. Установить библиотеки: PyQt6, pymysql
+## Запуск через команду: python main.py
+## Учётные записи: ##
+- admin / 123
+- manager / 123
+- client / 123
+- кнопка "Войти как гость"
+## Состав проекта: ##
+- main.py - команда для запуска
+- readme.md - описание проекта
+- schemas/er_model.pdf - ER-модель базы данных
+- database/database.sql - дамп базы данных
+- images - фото для проекта
+- ui - файлы интерфейсов
+- converted_ui - конвертированные .ui в .py
+- windows - файлы .py с функционалом
+## Описание ролей программы: ##
+- гость - просмотр товаров
+- авторизированный клиент - просмотр товаров
+- менеджер - просмотр товаров и заказов, поиск/фильтрация/сорт товаров
+- администратор - просмотр товаров, заказов + добавление/редактирование/удаление товаров и заказов
+
+
+
