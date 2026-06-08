@@ -1,0 +1,86 @@
+CREATE DATABASE ;
+USE ;
+CREATE TABLE roles (
+    id_role INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+CREATE TABLE users (
+    id_user INT AUTO_INCREMENT PRIMARY KEY,
+    full_name VARCHAR(150) NOT NULL,
+    login VARCHAR(100) NOT NULL UNIQUE,
+    password VARCHAR(100) NOT NULL,
+    role_id INT NOT NULL,
+    FOREIGN KEY (role_id) REFERENCES roles(id_role)
+);
+INSERT INTO roles (name) VALUES ('Клиент'), ('Менеджер'), ('Администратор');
+INSERT INTO users (full_name, login, password, role_id) VALUES
+('Иванов Иван Иванович',    'client',  '123', 1),
+('Петрова Мария Сергеевна', 'manager', '123', 2),
+('Сидоров Алексей Петрович','admin',   '123', 3);
+CREATE TABLE categories(
+id_cat INT AUTO_INCREMENT PRIMARY KEY,
+name VARCHAR(255) NOT NULL UNIQUE
+);
+INSERT INTO categories (name) VALUES (''), (''), (''), (''), ('');
+CREATE TABLE suppliers (
+    id_supl INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL UNIQUE
+);
+INSERT INTO suppliers (name) VALUES (''), (''), ('');
+CREATE TABLE manufacturers(
+id_man INT AUTO_INCREMENT PRIMARY KEY,
+name VARCHAR(150) NOT NULL UNIQUE
+);
+INSERT INTO manufacturers(name) VALUES (''), (''), (''), (''), ('');
+CREATE TABLE products (
+    id_pr INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(200) NOT NULL,
+    description VARCHAR(255),
+    category_id INT NOT NULL,
+    supplier_id INT NOT NULL,
+    manufacturer_id INT NOT NULL,
+    price DECIMAL(10,2) NOT NULL,
+    quantity INT NOT NULL DEFAULT 0,
+    discount INT NOT NULL DEFAULT 0,
+    img VARCHAR(300) DEFAULT NULL,
+    FOREIGN KEY (category_id) REFERENCES categories(id_cat),
+    FOREIGN KEY (supplier_id) REFERENCES suppliers(id_supl),
+    FOREIGN KEY (manufacturer_id) REFERENCES manufacturers(id_man)
+);
+INSERT INTO products(name, description, category_id, supplier_id, manufacturer_id, price, quantity, discount, img)
+VALUES ('', '',   , , , ,  , ,  '');
+CREATE TABLE pickup_points(
+id_pick INT AUTO_INCREMENT PRIMARY KEY,
+address VARCHAR(255) NOT NULL
+);
+INSERT INTO pickup_points(address) VALUES (''), (''), ('');
+CREATE TABLE statuses(
+id_stat INT AUTO_INCREMENT PRIMARY KEY,
+name VARCHAR(255)
+);
+INSERT INTO statuses(name) VALUES ('Новый'), ('Отменен'), ('В обработке'), ('Отправлен'), ('В доставке'), ('Доставлен');
+CREATE TABLE orders(
+    id_ord INT AUTO_INCREMENT PRIMARY KEY,
+    client_id INT,
+    article INT NOT NULL,
+    status_id INT,
+    address_pick INT NOT NULL,
+    order_date DATETIME NOT NULL DEFAULT NOW(),
+    delivery_date DATETIME NOT NULL,
+    overall_price DECIMAL(10, 2),
+    FOREIGN KEY (client_id) REFERENCES users(id_user),
+    FOREIGN KEY (address_pick) REFERENCES pickup_points(id_pick),
+    FOREIGN KEY (status_id) REFERENCES statuses(id_stat)
+    );
+INSERT INTO orders (client_id, article, status_id, address_pick, order_date, delivery_date) VALUES
+(1, 1001, 1, 1, '2025-03-01 10:00:00', '2025-03-05 12:00:00');
+CREATE TABLE order_items(
+  id_order_item INT AUTO_INCREMENT PRIMARY KEY,
+  order_id INT NOT NULL,
+  product_id INT NOT NULL,
+  quantity INT,
+  FOREIGN KEY (order_id) REFERENCES orders(id_ord),
+  FOREIGN KEY (product_id) REFERENCES products(id_pr)
+);
+INSERT INTO order_items(order_id, product_id, quantity) VALUES (1, 1, 1);
+
